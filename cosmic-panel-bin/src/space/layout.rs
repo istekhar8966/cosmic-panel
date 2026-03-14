@@ -987,84 +987,34 @@ impl PanelSpace {
         input_region.subtract(0, 0, i32::MAX, i32::MAX);
         let anim_gap = self.anchor_gap;
 
-        // disable input regions for hidden stacked panels
+        // To prevent the panel from stealing keyboard focus when clicking empty spaces,
+        // we define a granular input region instead of one giant rectangle.
         if !matches!(self.visibility, Visibility::Hidden) || self.additional_gap == 0 {
-            if is_dock {
-                let (layer_length, actual_length) = if self.config.is_horizontal() {
-                    (new_dim.w, self.actual_size.w)
-                } else {
-                    (new_dim.h, self.actual_size.h)
-                };
-                let side = (layer_length as u32 - actual_length as u32) / 2;
+            // Iterate through every item on the panel (Icons, Buttons, Spacers, etc.)
+            for element in self.space.elements() {
+                match element {
+                    // Skip Spacers and Backgrounds. By not adding them to the input region,
+                    // we create "holes" that allow mouse clicks to pass through to
+                    // the windows underneath (like a Terminal or Browser).
+                    CosmicMappedInternal::Spacer(_) => continue,
+                    CosmicMappedInternal::Background(_) => continue,
 
-                let (mut loc, mut size) = match self.config.anchor {
-                    PanelAnchor::Left => (
-                        (-1, side as i32),
-                        (
-                            new_logical_crosswise_dim + self.gap() as i32 + 1 + anim_gap,
-                            container_length,
-                        ),
-                    ),
-                    PanelAnchor::Right => (
-                        (-anim_gap, side as i32),
-                        (new_logical_crosswise_dim + self.gap() as i32 + 1, container_length),
-                    ),
-                    PanelAnchor::Top => (
-                        (side as i32, -1),
-                        (
-                            container_length,
-                            new_logical_crosswise_dim + self.gap() as i32 + 1 + anim_gap,
-                        ),
-                    ),
-                    PanelAnchor::Bottom => (
-                        (side as i32, 0 - anim_gap),
-                        (container_length, new_logical_crosswise_dim + self.gap() as i32 + 1),
-                    ),
-                };
-                if is_overlapping_start {
-                    if self.config.is_horizontal() {
-                        loc.0 += self.logical_layer_start_overlap - container_lengthwise_pos;
-                        size.0 -= self.logical_layer_start_overlap - container_lengthwise_pos;
-                    } else {
-                        loc.1 += self.logical_layer_start_overlap - container_lengthwise_pos;
-                        size.1 -= self.logical_layer_start_overlap - container_lengthwise_pos;
-                    }
-                }
-                if is_overlapping_end {
-                    if self.config.is_horizontal() {
-                        size.0 -= self.logical_layer_end_overlap - container_lengthwise_pos;
-                    } else {
-                        // loc.1 -= self.logical_layer_end_overlap - container_lengthwise_pos;
-                        size.1 -= self.logical_layer_end_overlap - container_lengthwise_pos;
-                    }
-                }
-                input_region.add(loc.0, loc.1, size.0, size.1);
-            } else {
-                let (mut loc, mut size) = match self.config.anchor {
-                    PanelAnchor::Left => ((-1, 0), (new_dim.w + 1 + anim_gap, new_dim.h)),
-                    PanelAnchor::Right => ((-anim_gap, 0), (new_dim.w + 1 + anim_gap, new_dim.h)),
-                    PanelAnchor::Top => ((0, -1), (new_dim.w, new_dim.h + 1 + anim_gap)),
-                    PanelAnchor::Bottom => ((0, -anim_gap), (new_dim.w, new_dim.h + 1 + anim_gap)),
-                };
+                    _ => {
+                        // For interactive elements (Applets/Buttons), we add their
+                        // specific bounding box to the input region so they remain clickable.
+                        if let Some(loc) = self.space.element_location(element) {
+                            let bbox = element.bbox();
 
-                if is_overlapping_start {
-                    if self.config.is_horizontal() {
-                        loc.0 += self.logical_layer_start_overlap - container_lengthwise_pos;
-                        size.0 -= self.logical_layer_start_overlap - container_lengthwise_pos;
-                    } else {
-                        loc.1 += self.logical_layer_start_overlap - container_lengthwise_pos;
-                        size.1 -= self.logical_layer_start_overlap - container_lengthwise_pos;
-                    }
+                            input_region.add(
+                                loc.x + bbox.loc.x,
+                                loc.y + bbox.loc.y,
+                                bbox.size.w,
+                                bbox.size.h,
+                            );
+                        }
+                    },
                 }
-                if is_overlapping_end {
-                    if self.config.is_horizontal() {
-                        size.0 -= self.logical_layer_end_overlap - container_lengthwise_pos;
-                    } else {
-                        size.1 -= self.logical_layer_end_overlap - container_lengthwise_pos;
-                    }
-                }
-                input_region.add(loc.0, loc.1, size.0, size.1);
-            };
+            }
         }
 
         layer.wl_surface().set_input_region(Some(input_region.wl_region()));
